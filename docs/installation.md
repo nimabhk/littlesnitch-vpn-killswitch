@@ -1,0 +1,133 @@
+# Installation & Operations Guide
+
+## Prerequisites
+
+- macOS with **Little Snitch 6.5+**
+- Python 3.9+ (standard library only; no `pip` dependencies)
+- In Little Snitch GUI:
+  - Enable `Settings -> Security -> Allow access via Terminal`
+  - Keep `Allow Global Rule Editing` **unchecked**
+  - Create two profiles: **`VPN Connected`** and **`No VPN`**
+  - Keep Wi-Fi entries in `Known Networks` set to **Do Nothing**
+  - Disable `Automatic Profile Switching (APS)` to stop recurring Location Services prompts (if the UI crashes with `EXC_BREAKPOINT`, run: `sudo /Applications/Little\ Snitch.app/Contents/Components/littlesnitch write-preference automaticProfileSwitchingEnabled 0`)
+
+## 1. Install the Watchdog Script
+
+```bash
+mkdir -p ~/scripts ~/.local/state/ls-vpn-sync
+cp scripts/ls-vpn-profile-sync.sh ~/scripts/ls-vpn-profile-sync.sh
+chmod +x ~/scripts/ls-vpn-profile-sync.sh
+```
+
+Verify detection in read-only mode:
+
+```bash
+~/scripts/ls-vpn-profile-sync.sh --dry-run
+```
+
+## 2. Configure Least-Privilege `sudoers`
+
+Copy `system/littlesnitch-profile.sudoers.example` as a guide and replace `__USER__` with `$(whoami)` and `__UID__` with `$(id -u)`:
+
+```bash
+sudo visudo -f /etc/sudoers.d/littlesnitch-profile
+```
+
+Verify permissions (`0440 root:wheel`) and syntax:
+
+```bash
+sudo chmod 0440 /etc/sudoers.d/littlesnitch-profile
+sudo visudo -cf /etc/sudoers.d/littlesnitch-profile
+```
+
+Test a single enforcement pass:
+
+```bash
+~/scripts/ls-vpn-profile-sync.sh --once
+~/scripts/ls-vpn-profile-sync.sh --status
+```
+
+## 3. Install the LaunchAgent
+
+```bash
+sed "s|__HOME__|$HOME|g" system/com.example.ls-vpn-profile-sync.plist.example \
+  > ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
+```
+
+Confirm it is running:
+
+```bash
+launchctl list | grep ls-vpn-profile-sync
+tail -n 20 ~/.local/state/ls-vpn-sync/sync.log
+```
+
+## 4. Apply Managed Rules Safely
+
+Keep all exports and patched outputs inside gitignored `local-personal/backups/`:
+
+```bash
+mkdir -p local-personal/backups
+TS=$(date +%Y%m%d-%H%M%S)
+
+# 1. Backup live model
+sudo /Applications/Little\ Snitch.app/Contents/Components/littlesnitch export-model \
+  > "local-personal/backups/littlesnitch-backup-$TS.json"
+
+# 2. Patch idempotently (optionally limit with --tags or add --extra-domain)
+python3 scripts/ls-rule-patcher.py \
+  --input "local-personal/backups/littlesnitch-backup-$TS.json" \
+  --output "local-personal/backups/littlesnitch-patched-$TS.json"
+
+# 3. Parse-check ONLY (NON-DESTRUCTIVE)
+sudo /Applications/Little\ Snitch.app/Contents/Components/littlesnitch restore-model -l \
+  "local-personal/backups/littlesnitch-patched-$TS.json"
+
+# 4. Apply live (APPLIES immediately while preserving Terminal access)
+sudo /Applications/Little\ Snitch.app/Contents/Components/littlesnitch restore-model -t \
+  "local-personal/backups/littlesnitch-patched-$TS.json"
+```
+
+> [!CAUTION]
+> Never treat `restore-model -t` as a dry-run flag! On Little Snitch 6.5, `-t` (`--preserve-terminal-access`) **writes the model immediately**. Always run `-l` (`--list-users`) first to check parsing without changing live rules.
+
+## 5. Verify Isolation
+
+With VPN **ON**:
+
+```bash
+./scripts/test-9router-isolation.sh --expect-vpn on
+# Or if you do not run local AI gateways:
+./scripts/test-9router-isolation.sh --skip-local-ai --expect-vpn on
+```
+
+With VPN **OFF** (expect `BLOCKED` on WAN probe, `[OK]` on local services):
+
+```bash
+./scripts/test-9router-isolation.sh --expect-vpn off
+```
+
+## 6. Maintenance (Pause / Resume) & Rollback
+
+Because the watchdog is level-triggered (`3s`), pause it before switching manually to `No Profile`:
+
+```bash
+# Pause
+launchctl bootout "gui/$(id -u)/com.example.ls-vpn-profile-sync"
+
+# Resume
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
+```
+
+To roll back rules immediately:
+
+1. Quick temporary override: menu bar -> Little Snitch -> **Turn Off Network Filter**, or deactivate the `No VPN` deny rule.
+2. Full rollback to backup:
+   ```bash
+   sudo /Applications/Little\ Snitch.app/Contents/Components/littlesnitch restore-model -t \
+     "local-personal/backups/littlesnitch-backup-<TS>.json"
+   ```
+
+## 7. Optional: Domestic Direct Access (`irdirect`)
+
+To access domestic Iranian sites (`.ir`, banks, local APIs) without disconnecting your VPN or pausing this firewall, install modern [`irdirect`](https://github.com/nimabhk/irdirect). It uses per-socket `IP_BOUND_IF` binding and leaves system routing tables untouched.

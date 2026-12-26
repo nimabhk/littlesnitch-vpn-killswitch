@@ -1,0 +1,7 @@
+name: vpn-fail-fast
+version: "0.2.0"
+description: "Fail-fast pre_llm_call guard when Little Snitch profile is No VPN and target model is online."
+author: Nima Behkar
+requires_hermes: ">=0.23.0"
+provides_hooks:
+  - pre_llm_call

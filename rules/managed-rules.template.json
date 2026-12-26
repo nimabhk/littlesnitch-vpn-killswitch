@@ -1,0 +1,259 @@
+{
+  "schemaVersion": 1,
+  "littleSnitchVersion": "6.5+",
+  "description": "Portable declarative rule template for dynamic VPN kill-switch enforcement on Little Snitch 6.5+. Profile IDs and UID are resolved dynamically by scripts/ls-rule-patcher.py.",
+  "profiles": {
+    "on": "VPN Connected",
+    "off": "No VPN"
+  },
+  "ruleSets": [
+    {
+      "tag": "ai-services-vpn-only",
+      "category": "sanctioned-services",
+      "optional": false,
+      "description": "System-wide (Any Process) canonical 3-rule VPN-only lock for major AI & cloud services. ESSENTIAL in sanctioned/geo-restricted regions (e.g., Iran) to prevent account bans and session lockouts on VPN drops.",
+      "rules": [
+        {
+          "action": "allow",
+          "priority": "high",
+          "profileName": "VPN Connected",
+          "remote-domains": [
+            "ai.google.dev",
+            "aistudio.google.com",
+            "alkalimakersuite-pa.clients6.google.com",
+            "anthropic.com",
+            "antigravity.google",
+            "bard.google.com",
+            "chatgpt.com",
+            "clau.de",
+            "claude.ai",
+            "claude.com",
+            "claudeusercontent.com",
+            "cloudcode-pa.googleapis.com",
+            "daily-cloudcode-pa.googleapis.com",
+            "deepmind.com",
+            "deepmind.google",
+            "gemini.google.com",
+            "generativelanguage.googleapis.com",
+            "grok.com",
+            "labs.google",
+            "llama.com",
+            "makersuite.google.com",
+            "meta.ai",
+            "meta.com",
+            "muse.ai",
+            "notebooklm.google",
+            "notebooklm.google.com",
+            "nvidia.cn",
+            "nvidia.com",
+            "nvidiagrid.net",
+            "oaistatic.com",
+            "oaiusercontent.com",
+            "openai.com",
+            "proactivebackend-pa.googleapis.com",
+            "sora.com",
+            "x.ai"
+          ]
+        },
+        {
+          "action": "deny",
+          "remote-domains": [
+            "ai.google.dev",
+            "aistudio.google.com",
+            "alkalimakersuite-pa.clients6.google.com",
+            "anthropic.com",
+            "antigravity.google",
+            "bard.google.com",
+            "chatgpt.com",
+            "clau.de",
+            "claude.ai",
+            "claude.com",
+            "claudeusercontent.com",
+            "cloudcode-pa.googleapis.com",
+            "daily-cloudcode-pa.googleapis.com",
+            "deepmind.com",
+            "deepmind.google",
+            "gemini.google.com",
+            "generativelanguage.googleapis.com",
+            "grok.com",
+            "labs.google",
+            "llama.com",
+            "makersuite.google.com",
+            "meta.ai",
+            "meta.com",
+            "muse.ai",
+            "notebooklm.google",
+            "notebooklm.google.com",
+            "nvidia.cn",
+            "nvidia.com",
+            "nvidiagrid.net",
+            "oaistatic.com",
+            "oaiusercontent.com",
+            "openai.com",
+            "proactivebackend-pa.googleapis.com",
+            "sora.com",
+            "x.ai"
+          ]
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "profileName": "No VPN",
+          "remote-domains": [
+            "ai.google.dev",
+            "aistudio.google.com",
+            "alkalimakersuite-pa.clients6.google.com",
+            "anthropic.com",
+            "antigravity.google",
+            "bard.google.com",
+            "chatgpt.com",
+            "clau.de",
+            "claude.ai",
+            "claude.com",
+            "claudeusercontent.com",
+            "cloudcode-pa.googleapis.com",
+            "daily-cloudcode-pa.googleapis.com",
+            "deepmind.com",
+            "deepmind.google",
+            "gemini.google.com",
+            "generativelanguage.googleapis.com",
+            "grok.com",
+            "labs.google",
+            "llama.com",
+            "makersuite.google.com",
+            "meta.ai",
+            "meta.com",
+            "muse.ai",
+            "notebooklm.google",
+            "notebooklm.google.com",
+            "nvidia.cn",
+            "nvidia.com",
+            "nvidiagrid.net",
+            "oaistatic.com",
+            "oaiusercontent.com",
+            "openai.com",
+            "proactivebackend-pa.googleapis.com",
+            "sora.com",
+            "x.ai"
+          ]
+        }
+      ]
+    },
+    {
+      "tag": "gemini-app-vpn-killswitch",
+      "category": "app-killswitch",
+      "optional": false,
+      "description": "Canonical 3-rule VPN-only lock for Gemini macOS desktop app and launcher bundle. Localhost loopback remains allowed via Little Snitch factory rules.",
+      "rules": [
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/com.google.GeminiMacOS",
+          "profileName": "VPN Connected",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "process": "identifier.EQHXZ8M8AV/com.google.GeminiMacOS",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/com.google.GeminiMacOS",
+          "profileName": "No VPN",
+          "remote": "any"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/com.google.GeminiMacOS.launcher",
+          "profileName": "VPN Connected",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "process": "identifier.EQHXZ8M8AV/com.google.GeminiMacOS.launcher",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/com.google.GeminiMacOS.launcher",
+          "profileName": "No VPN",
+          "remote": "any"
+        }
+      ]
+    },
+    {
+      "tag": "9router-isolation-rule",
+      "category": "node-runtime-isolation",
+      "optional": true,
+      "description": "Optional Homebrew `node *` outbound kill-switch that preserves 127.0.0.1 and local-net access in all profiles while blocking WAN access in `No VPN`. Uses `path.*` glob instead of `identifier.ADHOC` to survive Homebrew upgrades.",
+      "rules": [
+        {
+          "action": "allow",
+          "process": "path.opt/homebrew/Cellar/node/*/bin/node",
+          "profileName": "VPN Connected",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "process": "path.opt/homebrew/Cellar/node/*/bin/node",
+          "profileName": "No VPN",
+          "remote": "any"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "path.opt/homebrew/Cellar/node/*/bin/node",
+          "remote-addresses": "127.0.0.1"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "path.opt/homebrew/Cellar/node/*/bin/node",
+          "remote": "local-net"
+        }
+      ]
+    },
+    {
+      "tag": "9router-isolation-terminal-rule",
+      "category": "node-runtime-isolation",
+      "optional": true,
+      "description": "Optional mirror rules for `Terminal.app via node *` so manual node commands launched from Terminal cannot bypass `node *` rules via higher `via` specificity.",
+      "rules": [
+        {
+          "action": "allow",
+          "process": "identifier.APPLE/com.apple.Terminal",
+          "profileName": "VPN Connected",
+          "remote": "any",
+          "via": "path.opt/homebrew/Cellar/node/*/bin/node"
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "process": "identifier.APPLE/com.apple.Terminal",
+          "profileName": "No VPN",
+          "remote": "any",
+          "via": "path.opt/homebrew/Cellar/node/*/bin/node"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "identifier.APPLE/com.apple.Terminal",
+          "remote-addresses": "127.0.0.1",
+          "via": "path.opt/homebrew/Cellar/node/*/bin/node"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "identifier.APPLE/com.apple.Terminal",
+          "remote": "local-net",
+          "via": "path.opt/homebrew/Cellar/node/*/bin/node"
+        }
+      ]
+    }
+  ]
+}

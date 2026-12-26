@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="128" viewBox="0 0 960 128" role="img" aria-label="CRITICAL NOTICE for sanctioned and geo-restricted regions such as Iran">
+  <rect x="4" y="4" width="952" height="120" rx="12" fill="#B42318" stroke="#F04438" stroke-width="4"/>
+  <rect x="24" y="24" width="10" height="80" rx="5" fill="#FEE4E2"/>
+  <text x="52" y="54" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="0.4">
+    CRITICAL NOTICE — SANCTIONED &amp; GEO-RESTRICTED REGIONS (E.G., IRAN)
+  </text>
+  <text x="52" y="84" fill="#FEF3F2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700">
+    Blocking sanctioned services when VPN drops is NOT optional — it is ESSENTIAL.
+  </text>
+  <text x="52" y="106" fill="#FEE4E2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600">
+    Protects accounts from bans, prevents region lockouts, and keeps services reliable — the core reason this firewall is dynamic.
+  </text>
+</svg>

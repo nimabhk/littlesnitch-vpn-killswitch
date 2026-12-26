@@ -1,0 +1,9 @@
+# Template reconstructed from docs/hermes-skills/littlesnitch-vpn-killswitch.SKILL.md.
+# Live file on host: /etc/sudoers.d/littlesnitch-profile (0440 root:wheel, unreadable as non-root).
+#
+# Replace __USER__ and __UID__ before installing via `sudo visudo -f /etc/sudoers.d/littlesnitch-profile`.
+# Permits NOPASSWD strictly for switching between the two VPN profiles and deactivating profiles.
+
+__USER__ ALL=(root) NOPASSWD: /Applications/Little\ Snitch.app/Contents/Components/littlesnitch -u __UID__ profile -a VPN\ Connected
+__USER__ ALL=(root) NOPASSWD: /Applications/Little\ Snitch.app/Contents/Components/littlesnitch -u __UID__ profile -a No\ VPN
+__USER__ ALL=(root) NOPASSWD: /Applications/Little\ Snitch.app/Contents/Components/littlesnitch -u __UID__ profile -d

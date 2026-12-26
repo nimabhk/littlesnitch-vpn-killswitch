@@ -1,0 +1,20 @@
+# Consolidated personal, host-specific, and backup vault (NEVER commit)
+local-personal/
+
+# Defense-in-depth ignores for backups, logs, runtime state, and local host files
+backups/
+*.local.*
+*.log
+*.log.snapshot
+current_profile
+system/*.plist
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# macOS clutter
+.DS_Store
+._*
