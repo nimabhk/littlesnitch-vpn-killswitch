@@ -105,9 +105,6 @@ python3 -m unittest discover -s tests -v
 
 ## License
 
-Copyright (c) 2026 Nima Behkar (https://nimabehkar.ir)
+Required Notice: Copyright (c) 2026 Nima Behkar (https://nimabehkar.ir)
 
-Licensed under the **Non-Commercial & Academic Research License** — free for personal use, internal testing/evaluation, and non-commercial academic or scientific research by accredited/reputable institutions. Commercial use requires a separate written commercial license.
-
-- See [LICENSE](LICENSE) for full terms.
-- Commercial licensing / contact: https://nimabehkar.ir
+Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`). Free for noncommercial use. Commercial use requires a separate written commercial license via [nimabehkar.ir](https://nimabehkar.ir).
