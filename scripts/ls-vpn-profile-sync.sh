@@ -35,7 +35,12 @@ cleanup_tmp() {
   fi
   CURRENT_TMP=""
 }
-trap cleanup_tmp EXIT INT TERM
+on_signal() {
+  cleanup_tmp
+  exit 0
+}
+trap cleanup_tmp EXIT
+trap on_signal INT TERM
 
 usage() {
   cat <<'EOF'
@@ -258,5 +263,6 @@ while true; do
       last_error_state="$cur"
     fi
   fi
-  sleep "$POLL_INTERVAL"
+  sleep "$POLL_INTERVAL" &
+  wait $! || true
 done

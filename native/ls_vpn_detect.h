@@ -41,8 +41,11 @@ bool ls_vpn_decode_ipv4_netmask(const struct sockaddr *sa,
 /* Pure evaluator over a parsed routing + interface snapshot (unit-testable). */
 ls_vpn_result_t ls_vpn_eval_snapshot(const ls_vpn_snapshot_t *snap);
 
-/* Live macOS kernel detection (getifaddrs + NET_RT_DUMP + SC fallback). */
+/* Live macOS kernel detection (getifaddrs + NET_RT_DUMP + SCDynamicStore fallback). */
 ls_vpn_result_t ls_vpn_detect_live(void);
+
+/* Fast zero-XPC SCDynamicStore check for system VPN/PPP/IPSec connections. */
+bool ls_vpn_check_sc_vpn_connected(void);
 
 /* Returns "ON" or "OFF". */
 const char *ls_vpn_state_str(ls_vpn_state_t state);

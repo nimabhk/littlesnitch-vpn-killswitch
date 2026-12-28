@@ -289,6 +289,26 @@ static void bench_live_detect(void) {
   pass(__func__);
 }
 
+static void bench_sc_fallback_fast(void) {
+  const int iters = 20;
+  struct timespec t0, t1;
+  bool last = false;
+
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  for (int i = 0; i < iters; i++) {
+    last = ls_vpn_check_sc_vpn_connected();
+  }
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+
+  double total_ms = (double)(t1.tv_sec - t0.tv_sec) * 1e3 +
+                    (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+  double avg_ms = total_ms / (double)iters;
+  printf("BENCH: ls_vpn_check_sc_vpn_connected() x%d => avg %.3f ms (connected=%d)\n",
+         iters, avg_ms, last ? 1 : 0);
+  ASSERT_TRUE(avg_ms < 10.0, "SCDynamicStore fallback must finish in < 10 ms");
+  pass(__func__);
+}
+
 int main(void) {
   test_full_tunnel_default_route();
   test_split_default_pair();
@@ -305,6 +325,7 @@ int main(void) {
   test_sc_vpn_fallback_off();
   test_netmask_decoder();
   bench_live_detect();
+  bench_sc_fallback_fast();
 
   printf("\nSummary: %d passed, %d failed\n", g_passed, g_failed);
   return (g_failed == 0) ? 0 : 1;

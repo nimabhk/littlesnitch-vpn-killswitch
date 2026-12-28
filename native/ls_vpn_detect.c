@@ -440,41 +440,74 @@ static size_t parse_ipv4_routes(const uint8_t *buf, size_t len, ls_vpn_route_t *
   return count;
 }
 
-static bool check_sc_vpn_connected(void) {
-  SCPreferencesRef prefs = SCPreferencesCreate(NULL, CFSTR("ls-vpn-profile-sync"), NULL);
-  if (prefs == NULL) {
+bool ls_vpn_check_sc_vpn_connected(void) {
+  SCDynamicStoreRef store =
+      SCDynamicStoreCreate(NULL, CFSTR("ls-vpn-profile-sync"), NULL, NULL);
+  if (store == NULL) {
+    return false;
+  }
+
+  const void *pattern_items[3] = {
+      CFSTR("State:/Network/Service/.*/PPP"),
+      CFSTR("State:/Network/Service/.*/IPSec"),
+      CFSTR("State:/Network/Service/.*/VPN"),
+  };
+  CFArrayRef patterns =
+      CFArrayCreate(NULL, pattern_items, 3, &kCFTypeArrayCallBacks);
+  if (patterns == NULL) {
+    CFRelease(store);
     return false;
   }
 
   bool connected = false;
-  CFArrayRef services = SCNetworkServiceCopyAll(prefs);
-  if (services != NULL) {
-    CFIndex n = CFArrayGetCount(services);
-    for (CFIndex i = 0; i < n; i++) {
-      SCNetworkServiceRef svc = (SCNetworkServiceRef)CFArrayGetValueAtIndex(services, i);
-      if (svc == NULL || !SCNetworkServiceGetEnabled(svc)) {
-        continue;
-      }
-      CFStringRef service_id = SCNetworkServiceGetServiceID(svc);
-      if (service_id == NULL) {
-        continue;
-      }
-      SCNetworkConnectionRef conn =
-          SCNetworkConnectionCreateWithServiceID(NULL, service_id, NULL, NULL);
-      if (conn != NULL) {
-        if (SCNetworkConnectionGetStatus(conn) == kSCNetworkConnectionConnected) {
-          connected = true;
+  CFDictionaryRef dict = SCDynamicStoreCopyMultiple(store, NULL, patterns);
+  if (dict != NULL) {
+    CFIndex count = CFDictionaryGetCount(dict);
+    if (count > 0) {
+      const void **keys = malloc((size_t)count * sizeof(*keys));
+      const void **vals = malloc((size_t)count * sizeof(*vals));
+      if (keys != NULL && vals != NULL) {
+        CFDictionaryGetKeysAndValues(dict, keys, vals);
+        for (CFIndex i = 0; i < count; i++) {
+          if (keys[i] == NULL || vals[i] == NULL) {
+            continue;
+          }
+          if (CFGetTypeID(keys[i]) != CFStringGetTypeID() ||
+              CFGetTypeID(vals[i]) != CFDictionaryGetTypeID()) {
+            continue;
+          }
+          CFStringRef key = (CFStringRef)keys[i];
+          CFDictionaryRef svc_dict = (CFDictionaryRef)vals[i];
+          CFTypeRef status_obj = CFDictionaryGetValue(svc_dict, CFSTR("Status"));
+          if (status_obj == NULL || CFGetTypeID(status_obj) != CFNumberGetTypeID()) {
+            continue;
+          }
+          int32_t status = -1;
+          if (!CFNumberGetValue((CFNumberRef)status_obj, kCFNumberSInt32Type, &status)) {
+            continue;
+          }
+          if (CFStringHasSuffix(key, CFSTR("/PPP"))) {
+            if (status == kSCNetworkConnectionPPPConnected) {
+              connected = true;
+              break;
+            }
+          } else if (CFStringHasSuffix(key, CFSTR("/IPSec")) ||
+                     CFStringHasSuffix(key, CFSTR("/VPN"))) {
+            if (status == kSCNetworkConnectionConnected) {
+              connected = true;
+              break;
+            }
+          }
         }
-        CFRelease(conn);
       }
-      if (connected) {
-        break;
-      }
+      free(keys);
+      free(vals);
     }
-    CFRelease(services);
+    CFRelease(dict);
   }
 
-  CFRelease(prefs);
+  CFRelease(patterns);
+  CFRelease(store);
   return connected;
 }
 
@@ -510,7 +543,7 @@ ls_vpn_result_t ls_vpn_detect_live(void) {
     free(utun_ifindices);
   }
 
-  if (check_sc_vpn_connected()) {
+  if (ls_vpn_check_sc_vpn_connected()) {
     return (ls_vpn_result_t){LS_VPN_ON, "sc-vpn"};
   }
 
