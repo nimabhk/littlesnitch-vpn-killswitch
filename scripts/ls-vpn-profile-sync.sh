@@ -90,7 +90,58 @@ detect_vpn() {
       return 0
     fi
 
-    # 1c) AdGuard-style multi-prefix split routes: pure kernel route lookup (0 packets sent)
+    # 1c) AdGuard-style broad public non-host split prefixes on utun*
+    # Immune to single /32 host bypass routes (e.g., 1.1.1.1/32 on en1).
+    local lo_ok=0 hi_ok=0 dest flags iface
+    while read -r dest flags iface; do
+      _has_iface "$iface" "$utun_ifaces" || continue
+      # Skip host routes (/32), interface-scoped routes, and reject/blackhole routes
+      [[ "$flags" == *[HIRB]* ]] && continue
+      local base="$dest" plen=""
+      if [[ "$dest" == */* ]]; then
+        base="${dest%%/*}"
+        plen="${dest#*/}"
+      fi
+      local first="${base%%.*}"
+      [[ "$first" =~ ^[0-9]+$ ]] || continue
+      local second=0
+      if [[ "$base" == *.* ]]; then
+        local rest="${base#*.}"
+        second="${rest%%.*}"
+        [[ "$second" =~ ^[0-9]+$ ]] || second=0
+      fi
+      if [[ -z "$plen" ]]; then
+        if (( first >= 1 && first <= 126 )) && [[ "$base" != *.* ]]; then
+          plen=8
+        elif (( first >= 128 && first <= 191 )) && [[ "$base" =~ ^[0-9]+\.[0-9]+$ ]]; then
+          plen=16
+        elif [[ "$base" == "192.168" ]]; then
+          continue
+        else
+          plen=32
+        fi
+      fi
+      [[ "$plen" =~ ^[0-9]+$ ]] || continue
+      (( plen >= 1 && plen <= 16 )) || continue
+      # Exclude private, CGNAT, loopback, link-local, 0/8, and multicast/reserved ranges
+      if (( first == 0 && plen >= 8 )); then continue; fi
+      if (( first == 10 || first == 127 || first >= 224 )); then continue; fi
+      if (( first == 100 && second >= 64 && second <= 127 && plen >= 10 )); then continue; fi
+      if (( first == 169 && second == 254 && plen == 16 )); then continue; fi
+      if (( first == 172 && second >= 16 && second <= 31 && plen >= 12 )); then continue; fi
+      if (( first == 192 && second == 168 && plen == 16 )); then continue; fi
+      if (( first < 128 )); then
+        lo_ok=1
+      else
+        hi_ok=1
+      fi
+      if (( lo_ok == 1 && hi_ok == 1 )); then
+        echo "ON"
+        return 0
+      fi
+    done < <(netstat -rn -f inet 2>/dev/null | awk 'NR>4 && $4 ~ /^utun[0-9]+$/ {print $1, $3, $4}')
+
+    # 1d) Fallback single-IP route lookup (0 packets sent)
     local ip1_if ip2_if
     ip1_if="$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2; exit}')"
     ip2_if="$(route -n get 128.0.0.1 2>/dev/null | awk '/interface:/{print $2; exit}')"

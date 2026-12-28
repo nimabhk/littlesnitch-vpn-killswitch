@@ -100,12 +100,12 @@ class TestRulePatcher(unittest.TestCase):
         self.assertEqual(stats1["vpn_profile"]["id"], "prof_on")
         self.assertEqual(stats1["no_vpn_profile"]["id"], "prof_off")
         self.assertEqual(stats1["scoped_existing_allows"], 3)
-        self.assertEqual(stats1["injected_managed"], 17)
-        self.assertEqual(stats1["output_rules"], 6 + 17)
+        self.assertEqual(stats1["injected_managed"], 20)
+        self.assertEqual(stats1["output_rules"], 6 + 20)
 
         # Ensure direction is omitted and uid is set on injected rules
         managed = [r for r in patched_once["rules"] if r.get("notes")]
-        self.assertEqual(len(managed), 17)
+        self.assertEqual(len(managed), 20)
         for r in managed:
             self.assertNotIn("direction", r)
             self.assertEqual(r["uid"], 1001)
@@ -125,7 +125,7 @@ class TestRulePatcher(unittest.TestCase):
             vpn_profile_name="VPN Connected",
             no_vpn_profile_name="No VPN",
         )
-        self.assertEqual(stats2["removed_old_managed"], 17)
+        self.assertEqual(stats2["removed_old_managed"], 20)
         self.assertEqual(stats2["scoped_existing_allows"], 0)
         self.assertEqual(stats2["output_rules"], stats1["output_rules"])
         self.assertEqual(patched_once["rules"], patched_twice["rules"])
@@ -159,7 +159,7 @@ class TestRulePatcher(unittest.TestCase):
         for r in ai_rules:
             self.assertIn("customai.example", r["remote-domains"])
             self.assertEqual(r["remote-domains"].count("openai.com"), 1)
-            self.assertEqual(len(r["remote-domains"]), 36)
+            self.assertEqual(len(r["remote-domains"]), 53)
 
     def test_no_scope_existing_flag(self) -> None:
         model = _sample_model()

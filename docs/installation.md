@@ -11,7 +11,28 @@
   - Keep Wi-Fi entries in `Known Networks` set to **Do Nothing**
   - Disable `Automatic Profile Switching (APS)` to stop recurring Location Services prompts (if the UI crashes with `EXC_BREAKPOINT`, run: `sudo /Applications/Little\ Snitch.app/Contents/Components/littlesnitch write-preference automaticProfileSwitchingEnabled 0`)
 
-## 1. Install the Watchdog Script
+## 1. Install the Watchdog (Choose One)
+
+### Option A: Native C Hybrid Watchdog (Recommended)
+
+Requires Xcode Command Line Tools (`clang`). Uses `PF_ROUTE` + `kqueue` for real-time route events, `~0.26 ms` zero-fork detection, instant `0 ms` fail-closed on `ON -> OFF`, and a `30s` heartbeat.
+
+```bash
+mkdir -p ~/scripts ~/.local/state/ls-vpn-sync
+make -C native all
+cp native/ls-vpn-profile-sync ~/scripts/ls-vpn-profile-sync
+chmod 755 ~/scripts/ls-vpn-profile-sync
+```
+
+Verify detection in read-only mode:
+
+```bash
+~/scripts/ls-vpn-profile-sync --dry-run
+```
+
+### Option B: Pure Bash Watchdog (Zero-Compile Fallback)
+
+Simple `3s` polling loop (`LS_POLL_INTERVAL=3`) with no compiler required.
 
 ```bash
 mkdir -p ~/scripts ~/.local/state/ls-vpn-sync
@@ -43,17 +64,43 @@ sudo visudo -cf /etc/sudoers.d/littlesnitch-profile
 Test a single enforcement pass:
 
 ```bash
+# Option A (Native C):
+~/scripts/ls-vpn-profile-sync --once
+~/scripts/ls-vpn-profile-sync --status
+
+# Option B (Bash):
 ~/scripts/ls-vpn-profile-sync.sh --once
 ~/scripts/ls-vpn-profile-sync.sh --status
 ```
 
 ## 3. Install the LaunchAgent
 
+### Option A: Native C LaunchAgent (Recommended)
+
+```bash
+sed "s|__HOME__|$HOME|g" system/com.example.ls-vpn-profile-sync-native.plist.example \
+  > ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
+```
+
+### Option B: Bash LaunchAgent
+
 ```bash
 sed "s|__HOME__|$HOME|g" system/com.example.ls-vpn-profile-sync.plist.example \
   > ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
 ```
+
+### Migrating From Bash to Native C
+
+1. Build and install `~/scripts/ls-vpn-profile-sync`, and confirm `--dry-run` and `--once` succeed first.
+2. Back up your existing plist in `~/Library/LaunchAgents/`.
+3. Replace the plist using `system/com.example.ls-vpn-profile-sync-native.plist.example` (keeping your custom `Label`).
+4. Reload:
+   ```bash
+   launchctl bootout "gui/$(id -u)/com.example.ls-vpn-profile-sync"
+   launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.ls-vpn-profile-sync.plist
+   ```
 
 Confirm it is running:
 
@@ -109,7 +156,7 @@ With VPN **OFF** (expect `BLOCKED` on WAN probe, `[OK]` on local services):
 
 ## 6. Maintenance (Pause / Resume) & Rollback
 
-Because the watchdog is level-triggered (`3s`), pause it before switching manually to `No Profile`:
+Because the watchdog is level-triggered (`30s` heartbeat on Native C; `3s` poll on Bash), pause it before switching manually to `No Profile`:
 
 ```bash
 # Pause

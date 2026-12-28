@@ -15,6 +15,11 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
+# Compiled native watchdog binaries
+native/ls-vpn-profile-sync
+native/ls-vpn-profile-sync-test
+native/test_detect
+
 # macOS clutter
 .DS_Store
 ._*

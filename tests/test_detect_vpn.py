@@ -103,6 +103,44 @@ esac
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("VPN=ON", res.stdout)
 
+    def test_broad_public_prefixes_immune_to_host_override(self) -> None:
+        res = self._run_with_mocks(
+            args=["--dry-run"],
+            ifconfig_out="utun4: flags=8051<UP>\n\tinet 172.16.209.2 --> 127.1.1.1 netmask 0xffffffff",
+            route_default="en1",
+            route_1_1_1_1="en1",
+            route_128_0_0_1="utun4",
+            netstat_out=(
+                "Routing tables\n"
+                "\n"
+                "Internet:\n"
+                "Destination        Gateway            Flags               Netif Expire\n"
+                "1                  link#28            USc                 utun4\n"
+                "128.0/3            link#28            USc                 utun4\n"
+            ),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("VPN=ON", res.stdout)
+
+    def test_private_rfc1918_both_halves_returns_off(self) -> None:
+        res = self._run_with_mocks(
+            args=["--dry-run"],
+            ifconfig_out="utun7: flags=8051<UP>\n\tinet 10.20.0.2 --> 10.20.0.1 netmask 0xffffffff",
+            route_default="en1",
+            route_1_1_1_1="en1",
+            route_128_0_0_1="en1",
+            netstat_out=(
+                "Routing tables\n"
+                "\n"
+                "Internet:\n"
+                "Destination        Gateway            Flags               Netif Expire\n"
+                "10/8               utun7              USc                 utun7\n"
+                "192.168/16         utun7              USc                 utun7\n"
+            ),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("VPN=OFF", res.stdout)
+
     def test_non_exit_utun_with_ipv4_returns_off(self) -> None:
         res = self._run_with_mocks(
             args=["--dry-run"],

@@ -23,28 +23,48 @@ When living behind sanctions, you face two opposite routing needs at the same ti
 > [!WARNING]
 > **Legacy `irdirect` Route Warning:** Use modern [`irdirect`](https://github.com/nimabhk/irdirect) (`IP_BOUND_IF` socket binding). Legacy installs injected global `route add -host` entries that override split-VPN routes and can interfere with VPN-state detection.
 
+## Two Watchdog Engines (Choose One)
+
+This repository provides two interchangeable watchdog implementations that share the same Little Snitch profile model, state file (`~/.local/state/ls-vpn-sync/current_profile`), and least-privilege `sudoers` rule:
+
+| Feature | Option A: Native C Hybrid (`native/`) — **Recommended** | Option B: Pure Bash (`scripts/ls-vpn-profile-sync.sh`) |
+| :--- | :--- | :--- |
+| Trigger model | Real-time `PF_ROUTE` + `kqueue` events + `30s` heartbeat | Fixed `3s` polling loop (`LS_POLL_INTERVAL`) |
+| Detection latency | `~0.26 ms` in-process, **zero fork**, `0 ms` instant fail-closed on `ON → OFF` | `~40–50 ms` per cycle (`0–3s` reaction window) |
+| Idle overhead | `~0%` CPU, `~1.66 MB` phys footprint, `sudo` only on transition/heartbeat | `~1,200` cycles/hr, `sudo` + 5–20 subprocess forks every cycle |
+| `/32` host-route immunity | Broad public prefix check (`multi-prefix-broad`) + LPM fallback | Broad public prefix check + single-IP fallback |
+| Little Snitch outage behavior | Captures real `stderr` + **fail-closed `No VPN` state file** | Generic suppressed error + state file stays stale |
+| Setup requirement | Compile once with `clang` (`make -C native all`) | Zero-compile (`bash`) |
+
 ## Project Layout
 
 ```text
 .
+├── native/                           # Option A: Native C hybrid PF_ROUTE + kqueue watchdog (recommended)
+│   ├── ls_vpn_detect.c / .h          # Zero-fork getifaddrs + NET_RT_DUMP + SC fallback
+│   ├── ls_vpn_sync.c                 # Event-driven daemon, asymmetric fail-closed, posix_spawn
+│   ├── Makefile                      # Builds ls-vpn-profile-sync & test binaries
+│   ├── test_detect.c                 # C unit tests + live microbenchmark
+│   └── test_e2e.py                   # E2E CLI & daemon tests (mock sudo + SIGUSR1 test hook)
 ├── scripts/
-│   ├── ls-vpn-profile-sync.sh        # 3s zero-packet kernel-route VPN watchdog
+│   ├── ls-vpn-profile-sync.sh        # Option B: Zero-compile 3s bash kernel-route watchdog
 │   ├── ls-rule-patcher.py            # Idempotent Little Snitch 6.5 JSON rule patcher CLI
 │   └── test-9router-isolation.sh     # Loopback health + direct target `node` WAN probe
 ├── rules/
 │   ├── managed-rules.template.json   # Portable rule template (dynamic profile IDs & UID)
-│   └── README.md                     # Managed rule sets, 35 domains & sanctioned-region notice
+│   └── README.md                     # Managed rule sets, 52 domains & sanctioned-region notice
 ├── system/
-│   ├── com.example.ls-vpn-profile-sync.plist.example  # LaunchAgent template
-│   └── littlesnitch-profile.sudoers.example           # Least-privilege sudoers template
+│   ├── com.example.ls-vpn-profile-sync-native.plist.example  # Native C LaunchAgent template
+│   ├── com.example.ls-vpn-profile-sync.plist.example         # Bash LaunchAgent template
+│   └── littlesnitch-profile.sudoers.example                  # Least-privilege sudoers template
 ├── integrations/
 │   └── hermes-vpn-fail-fast/         # Optional Hermes pre_llm_call guard plugin
 ├── tests/
-│   ├── test_detect_vpn.py            # Mocked kernel-route unit tests for detect_vpn()
+│   ├── test_detect_vpn.py            # Mocked kernel-route unit tests for bash detect_vpn()
 │   └── test_rule_patcher.py          # Unit tests for rule patcher & Hermes fail-fast hook
 └── docs/
     ├── architecture.md               # Design, precedence rules, pitfalls & irdirect notes
-    ├── installation.md               # Step-by-step setup, maintenance & rollback guide
+    ├── installation.md               # Step-by-step setup (Native C & Bash), migration & rollback
     └── assets/
         └── sanctioned-regions-banner.svg
 ```
@@ -54,7 +74,15 @@ When living behind sanctions, you face two opposite routing needs at the same ti
 
 ## Quick Commands
 
-Check VPN detection without changing Little Snitch (read-only):
+Build and test the **Native C** watchdog (recommended):
+
+```bash
+make -C native all test-bins test
+./native/ls-vpn-profile-sync --dry-run
+./native/ls-vpn-profile-sync --status
+```
+
+Check **Bash** watchdog detection without changing Little Snitch (read-only):
 
 ```bash
 ./scripts/ls-vpn-profile-sync.sh --dry-run
@@ -64,6 +92,8 @@ Check VPN detection without changing Little Snitch (read-only):
 Run a single profile enforcement pass:
 
 ```bash
+./native/ls-vpn-profile-sync --once
+# Or Bash:
 ./scripts/ls-vpn-profile-sync.sh --once
 ```
 

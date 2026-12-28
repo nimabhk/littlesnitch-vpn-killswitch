@@ -42,19 +42,32 @@ Keep native `Known Networks` Wi-Fi entries set to **Do Nothing**, and disable AP
 | `No VPN` | Active when no verified exit VPN tunnel is detected. |
 | `No Profile` *(omitted `profile` key)* | Global rules evaluated in **every** profile. |
 
-### Detection Algorithm (`scripts/ls-vpn-profile-sync.sh`)
+### Detection Algorithm (Shared Logic Across Both Watchdog Engines)
 
-Every `LS_POLL_INTERVAL` seconds (default `3s`), using **zero network packets**:
+Both engines use **zero network packets** and evaluate IPv4-bearing `utun*` interfaces (ignoring macOS link-local IPv6-only `utun0`–`utun3`):
 
-1. Collect `utun*` interfaces carrying an IPv4 `inet` address (ignores macOS link-local IPv6-only `utun0`–`utun3`).
-2. Mark VPN **ON** if any of the following hold on those `utun*` interfaces:
-   - Full-tunnel: `route -n get default` resolves to an IPv4-bearing `utun*`.
-   - Split-default: both `0/1` and `128.0/1` in `netstat -rn -f inet` resolve to IPv4-bearing `utun*` (WireGuard / AmneziaWG / OpenVPN).
-   - Multi-prefix split (AdGuard VPN style): both `route -n get 1.1.1.1` and `route -n get 128.0.0.1` resolve to IPv4-bearing `utun*`.
-3. Fallback: `scutil --nc list` matches `^\*[[:space:]]+\(Connected\)`.
-4. Enforce via `sudo -n littlesnitch -u <uid> profile -a "<profile>"` (an idempotent in-memory IPC no-op with zero disk writes when already active) and atomically update `current_profile` on state change.
+1. **Full-tunnel (`default-route`):** `default` (`0.0.0.0/0`) resolves to an IPv4-bearing `utun*`.
+2. **Split-default (`split-default`):** both `0/1` and `128.0/1` resolve to IPv4-bearing `utun*` (WireGuard / AmneziaWG / OpenVPN).
+3. **Broad public multi-prefix (`multi-prefix-broad`):** AdGuard-style split routes contain at least one public non-host prefix (`1 <= prefix_len <= 16`) on `<128.0.0.0` and one on `>=128.0.0.0` assigned to IPv4-bearing `utun*`. Private/CGNAT/loopback/link-local/multicast ranges (`0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.168/16`, `224+/4`), host routes (`H`), interface-scoped routes (`RTF_IFSCOPE`), and reject/blackhole routes (`R`/`B`) are excluded. This makes detection **immune to single `/32` host bypass routes** (such as a legacy `route add -host 1.1.1.1`).
+4. **LPM fallback (`multi-prefix-lpm` / `1d`):** longest-prefix match (C) or `route -n get` (Bash) for both `1.1.1.1` and `128.0.0.1` resolving to IPv4-bearing `utun*`.
+5. **System VPN fallback (`sc-vpn`):** `SCNetworkConnectionGetStatus` (Native C) or `scutil --nc list` (Bash).
 
-Because the watchdog is **level-triggered**, any manual profile switch (including `No Profile`) is reverted within `<= 3s`. Pause the LaunchAgent before doing manual rule edits in `No Profile`. Repeated `sudo -n` failures are rate-limited to one log line per state transition to avoid log spam.
+### Option A: Native C Hybrid Engine (`native/ls-vpn-profile-sync`, Recommended)
+
+- **Zero-fork kernel reads:** uses `getifaddrs()` + `sysctl(CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_DUMP, 0)` (`~0.26 ms` average per check) and invokes `SystemConfiguration.framework` only when the routing check returns `OFF`.
+- **Event-driven (`PF_ROUTE` + `kqueue`):** listens directly to `RTM_ADD`, `RTM_DELETE`, `RTM_CHANGE`, `RTM_REDIRECT`, `RTM_NEWADDR`, `RTM_DELADDR`, `RTM_IFINFO`, and `RTM_IFINFO2` with a slow repeating heartbeat (`LS_HEARTBEAT_INTERVAL=30s`) strictly to counter manual profile switches or Little Snitch daemon restarts. Degrades gracefully to heartbeat-only if `PF_ROUTE` cannot be opened.
+- **Asymmetric fail-closed timing:** on any route event while `last_state == ON`, probes immediately with **`0 ms` debounce**; if `OFF`, cancels pending debounce and enforces `No VPN` right away (`trigger=route-event-fail-closed`). `OFF -> ON` route bursts use bounded debounce (`LS_DEBOUNCE_MS=100`, `LS_MAX_DEBOUNCE_MS=250`).
+- **Outage resilience & diagnostics:** executes `sudo -n littlesnitch` via `posix_spawn()` capturing real `stderr` (rate-limited per state/error message). When VPN is `OFF` and Little Snitch fails, `current_profile` is **still atomically updated to `No VPN`** so companion hooks (`hermes-vpn-fail-fast`) fail closed; when VPN is `ON` and enforcement fails, `current_profile` is never promoted to `VPN Connected`.
+
+### Option B: Pure Bash Engine (`scripts/ls-vpn-profile-sync.sh`)
+
+- Zero-compile fallback polling every `LS_POLL_INTERVAL` seconds (default `3s`).
+- Calls `sudo -n littlesnitch -u <uid> profile -a "<profile>"` on every poll cycle (an in-memory IPC no-op with zero disk writes when already active) and rate-limits repeated errors.
+- Because the watchdog is **level-triggered**, pause the LaunchAgent before making manual rule edits in `No Profile`.
+
+### AmneziaWG `Reconnecting...` Behavior (Expected Kernel Blackhole)
+
+When AmneziaWG enters `Reconnecting...` after a tunnel drop, `amneziawg-go` typically **keeps `utun*` up with `0/1` and `128.0/1` routes** until it recovers or the user disconnects. Those routes act as a **kernel blackhole** (outbound IPv4 traffic is dropped inside the dead tunnel rather than leaking over `en1`), which is why Little Snitch legitimately stays on `VPN Connected` and shows `0 bytes` incoming while regular browsers fail to load. The moment `utun*` or its `0/1` + `128.0/1` routes are torn down, the watchdog switches to `No VPN`.
 
 ## 4. Rule Precedence & Canonical 3-Rule VPN-Only Pattern
 

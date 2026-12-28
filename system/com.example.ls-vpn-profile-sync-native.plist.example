@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.ls-vpn-profile-sync</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__HOME__/scripts/ls-vpn-profile-sync</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>LS_HEARTBEAT_INTERVAL</key>
+        <string>30</string>
+        <key>LS_DEBOUNCE_MS</key>
+        <string>100</string>
+        <key>LS_MAX_DEBOUNCE_MS</key>
+        <string>250</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.local/state/ls-vpn-sync/sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.local/state/ls-vpn-sync/sync.log</string>
+</dict>
+</plist>
