@@ -54,6 +54,7 @@ This repository provides two interchangeable watchdog implementations that share
 │   ├── managed-rules.template.json   # Portable rule template (dynamic profile IDs & UID)
 │   └── README.md                     # Managed rule sets, 52 domains & sanctioned-region notice
 ├── system/
+│   ├── com.example.ls-vpn-profile-sync-daemon.plist.example  # Root LaunchDaemon template (pre-login fail-closed)
 │   ├── com.example.ls-vpn-profile-sync-native.plist.example  # Native C LaunchAgent template
 │   ├── com.example.ls-vpn-profile-sync.plist.example         # Bash LaunchAgent template
 │   └── littlesnitch-profile.sudoers.example                  # Least-privilege sudoers template

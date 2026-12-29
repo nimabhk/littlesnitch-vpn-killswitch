@@ -24,6 +24,7 @@ extern char **environ;
 
 #define TIMER_HEARTBEAT_ID 1u
 #define TIMER_DEBOUNCE_ID  2u
+#define TIMER_RETRY_ID     3u
 #define ERR_BUF_LEN        512
 #define ROUTE_BUF_LEN      65536
 #define STATE_UNSET        (-1)
@@ -39,6 +40,8 @@ typedef struct {
   long heartbeat_sec;
   long debounce_ms;
   long max_debounce_ms;
+  long error_retry_ms;
+  bool fail_closed_on_sigterm;
   bool verbose;
 #ifdef LS_VPN_TEST_HOOKS
   const char *test_state_file;
@@ -213,6 +216,7 @@ static bool write_state_file(const char *path, const char *profile) {
     g_active_tmp_path[0] = '\0';
     return false;
   }
+  (void)fchmod(fd, 0644);
 
   size_t written = 0;
   while (written < (size_t)exp_len) {
@@ -321,6 +325,14 @@ static bool load_config(ls_config_t *cfg) {
                       cfg->debounce_ms, 10000, &cfg->max_debounce_ms)) {
     return false;
   }
+  if (!parse_long_env("LS_ERROR_RETRY_MS", 500, 100, 30000, &cfg->error_retry_ms)) {
+    return false;
+  }
+  long fail_closed_val = 0;
+  if (!parse_long_env("LS_FAIL_CLOSED_ON_SIGTERM", 0, 0, 1, &fail_closed_val)) {
+    return false;
+  }
+  cfg->fail_closed_on_sigterm = (fail_closed_val != 0);
 
 #ifdef LS_VPN_TEST_HOOKS
   const char *env_test_state = getenv("LS_VPN_TEST_STATE_FILE");
@@ -377,19 +389,31 @@ static bool run_littlesnitch_profile(const ls_config_t *cfg,
   posix_spawn_file_actions_adddup2(&fa, pfd[1], STDERR_FILENO);
   posix_spawn_file_actions_addclose(&fa, pfd[1]);
 
+  bool is_root = (geteuid() == 0);
+  const char *spawn_path = is_root ? cfg->ls_bin : cfg->sudo_bin;
   char *argv[9];
-  argv[0] = (char *)"sudo";
-  argv[1] = (char *)"-n";
-  argv[2] = (char *)cfg->ls_bin;
-  argv[3] = (char *)"-u";
-  argv[4] = (char *)cfg->target_uid;
-  argv[5] = (char *)"profile";
-  argv[6] = (char *)"-a";
-  argv[7] = (char *)profile;
-  argv[8] = NULL;
+  if (is_root) {
+    argv[0] = (char *)cfg->ls_bin;
+    argv[1] = (char *)"-u";
+    argv[2] = (char *)cfg->target_uid;
+    argv[3] = (char *)"profile";
+    argv[4] = (char *)"-a";
+    argv[5] = (char *)profile;
+    argv[6] = NULL;
+  } else {
+    argv[0] = (char *)"sudo";
+    argv[1] = (char *)"-n";
+    argv[2] = (char *)cfg->ls_bin;
+    argv[3] = (char *)"-u";
+    argv[4] = (char *)cfg->target_uid;
+    argv[5] = (char *)"profile";
+    argv[6] = (char *)"-a";
+    argv[7] = (char *)profile;
+    argv[8] = NULL;
+  }
 
   pid_t pid = -1;
-  int spawn_err = posix_spawn(&pid, cfg->sudo_bin, &fa, NULL, argv, environ);
+  int spawn_err = posix_spawn(&pid, spawn_path, &fa, NULL, argv, environ);
   posix_spawn_file_actions_destroy(&fa);
   close(pfd[1]);
 
@@ -598,10 +622,30 @@ static int open_route_socket(void) {
   return fd;
 }
 
+static void update_retry_timer(int kq,
+                               const ls_config_t *cfg,
+                               bool ok,
+                               bool *retry_pending) {
+  if (!ok) {
+    struct kevent timer_ev;
+    EV_SET(&timer_ev, TIMER_RETRY_ID, EVFILT_TIMER, EV_ADD | EV_ONESHOT, 0,
+           (intptr_t)cfg->error_retry_ms, NULL);
+    if (kevent(kq, &timer_ev, 1, NULL, 0, NULL) == 0) {
+      *retry_pending = true;
+    }
+  } else if (*retry_pending) {
+    struct kevent del_ev;
+    EV_SET(&del_ev, TIMER_RETRY_ID, EVFILT_TIMER, EV_DELETE, 0, 0, NULL);
+    (void)kevent(kq, &del_ev, 1, NULL, 0, NULL);
+    *retry_pending = false;
+  }
+}
+
 static void schedule_or_fire_debounce(int kq,
                                       const ls_config_t *cfg,
                                       ls_tracker_t *tr,
                                       bool *debounce_pending,
+                                      bool *retry_pending,
                                       uint64_t *burst_start_ms) {
   /* Asymmetric fail-closed: when currently VPN=ON, probe immediately with 0ms
    * delay so any ON -> OFF drop locks Little Snitch into 'No VPN' right away. */
@@ -614,14 +658,16 @@ static void schedule_or_fire_debounce(int kq,
         (void)kevent(kq, &del_ev, 1, NULL, 0, NULL);
         *debounce_pending = false;
       }
-      (void)handle_detection(cfg, tr, probe, false, "route-event-fail-closed");
+      bool ok = handle_detection(cfg, tr, probe, false, "route-event-fail-closed");
+      update_retry_timer(kq, cfg, ok, retry_pending);
       return;
     }
   }
 
   if (cfg->debounce_ms == 0) {
     *debounce_pending = false;
-    (void)handle_detection(cfg, tr, detect_effective(cfg), false, "route-event");
+    bool ok = handle_detection(cfg, tr, detect_effective(cfg), false, "route-event");
+    update_retry_timer(kq, cfg, ok, retry_pending);
     return;
   }
 
@@ -638,7 +684,8 @@ static void schedule_or_fire_debounce(int kq,
     EV_SET(&del_ev, TIMER_DEBOUNCE_ID, EVFILT_TIMER, EV_DELETE, 0, 0, NULL);
     (void)kevent(kq, &del_ev, 1, NULL, 0, NULL);
     *debounce_pending = false;
-    (void)handle_detection(cfg, tr, detect_effective(cfg), false, "route-event");
+    bool ok = handle_detection(cfg, tr, detect_effective(cfg), false, "route-event");
+    update_retry_timer(kq, cfg, ok, retry_pending);
     return;
   }
 
@@ -649,7 +696,8 @@ static void schedule_or_fire_debounce(int kq,
   EV_SET(&timer_ev, TIMER_DEBOUNCE_ID, EVFILT_TIMER, EV_ADD | EV_ONESHOT, 0, delay_ms, NULL);
   if (kevent(kq, &timer_ev, 1, NULL, 0, NULL) != 0) {
     *debounce_pending = false;
-    (void)handle_detection(cfg, tr, detect_effective(cfg), false, "route-event");
+    bool ok = handle_detection(cfg, tr, detect_effective(cfg), false, "route-event");
+    update_retry_timer(kq, cfg, ok, retry_pending);
   }
 }
 
@@ -708,11 +756,14 @@ static int run_daemon(const ls_config_t *cfg) {
   tr.last_state = STATE_UNSET;
   tr.last_error_state = STATE_UNSET;
 
-  (void)handle_detection(cfg, &tr, detect_effective(cfg), false, "startup");
-
   bool debounce_pending = false;
+  bool retry_pending = false;
+  bool got_sigterm = false;
   uint64_t burst_start_ms = 0;
   struct kevent events[8];
+
+  bool startup_ok = handle_detection(cfg, &tr, detect_effective(cfg), false, "startup");
+  update_retry_timer(kq, cfg, startup_ok, &retry_pending);
 
   for (;;) {
     int nev = kevent(kq, NULL, 0, events, 8, NULL);
@@ -732,11 +783,15 @@ static int run_daemon(const ls_config_t *cfg) {
     bool trigger_debounce = false;
     bool run_debounce_now = false;
     bool run_heartbeat_now = false;
+    bool run_retry_now = false;
 
     for (int i = 0; i < nev; i++) {
       struct kevent *ev = &events[i];
       if (ev->filter == EVFILT_SIGNAL) {
-        if (ev->ident == SIGINT || ev->ident == SIGTERM) {
+        if (ev->ident == SIGTERM) {
+          should_exit = true;
+          got_sigterm = true;
+        } else if (ev->ident == SIGINT) {
           should_exit = true;
         }
 #ifdef LS_VPN_TEST_HOOKS
@@ -753,6 +808,8 @@ static int run_daemon(const ls_config_t *cfg) {
           run_debounce_now = true;
         } else if (ev->ident == TIMER_HEARTBEAT_ID) {
           run_heartbeat_now = true;
+        } else if (ev->ident == TIMER_RETRY_ID) {
+          run_retry_now = true;
         }
       }
     }
@@ -762,14 +819,26 @@ static int run_daemon(const ls_config_t *cfg) {
     }
     if (run_debounce_now) {
       debounce_pending = false;
-      (void)handle_detection(cfg, &tr, detect_effective(cfg), false, "route-event");
+      bool ok = handle_detection(cfg, &tr, detect_effective(cfg), false, "route-event");
+      update_retry_timer(kq, cfg, ok, &retry_pending);
     }
     if (trigger_debounce) {
-      schedule_or_fire_debounce(kq, cfg, &tr, &debounce_pending, &burst_start_ms);
+      schedule_or_fire_debounce(kq, cfg, &tr, &debounce_pending, &retry_pending, &burst_start_ms);
     }
     if (run_heartbeat_now) {
-      (void)handle_detection(cfg, &tr, detect_effective(cfg), true, "heartbeat");
+      bool ok = handle_detection(cfg, &tr, detect_effective(cfg), true, "heartbeat");
+      update_retry_timer(kq, cfg, ok, &retry_pending);
     }
+    if (run_retry_now) {
+      retry_pending = false;
+      bool ok = handle_detection(cfg, &tr, detect_effective(cfg), false, "error-retry");
+      update_retry_timer(kq, cfg, ok, &retry_pending);
+    }
+  }
+
+  if (got_sigterm && cfg->fail_closed_on_sigterm) {
+    ls_vpn_result_t off = {LS_VPN_OFF, "sigterm"};
+    (void)handle_detection(cfg, &tr, off, true, "shutdown-fail-closed");
   }
 
   if (rt_fd >= 0) {
@@ -795,15 +864,17 @@ static void print_usage(void) {
       "\n"
       "Environment overrides:\n"
       "  LS_BIN                 Path to the littlesnitch CLI binary\n"
-      "  LS_SUDO_BIN            Absolute path to sudo binary (default: /usr/bin/sudo)\n"
-      "  LS_TARGET_UID          Target macOS numeric UID (default: current uid)\n"
-      "  LS_PROFILE_ON          Profile name when VPN is active (default: \"VPN Connected\")\n"
-      "  LS_PROFILE_OFF         Profile name when VPN is inactive (default: \"No VPN\")\n"
-      "  LS_STATE_DIR           State directory (default: ~/.local/state/ls-vpn-sync)\n"
-      "  LS_VPN_STATE_FILE      Cached profile file (default: $LS_STATE_DIR/current_profile)\n"
-      "  LS_HEARTBEAT_INTERVAL  Heartbeat re-enforce interval in seconds (default: 30)\n"
-      "  LS_DEBOUNCE_MS         Route-event debounce window in ms (default: 100)\n"
-      "  LS_MAX_DEBOUNCE_MS     Max debounce cap for continuous bursts in ms (default: 250)");
+      "  LS_SUDO_BIN                Absolute path to sudo binary (bypassed automatically when running as root)\n"
+      "  LS_TARGET_UID              Target macOS numeric UID (default: current uid)\n"
+      "  LS_PROFILE_ON              Profile name when VPN is active (default: \"VPN Connected\")\n"
+      "  LS_PROFILE_OFF             Profile name when VPN is inactive (default: \"No VPN\")\n"
+      "  LS_STATE_DIR               State directory (default: ~/.local/state/ls-vpn-sync)\n"
+      "  LS_VPN_STATE_FILE          Cached profile file (default: $LS_STATE_DIR/current_profile)\n"
+      "  LS_HEARTBEAT_INTERVAL      Heartbeat re-enforce interval in seconds (default: 30)\n"
+      "  LS_DEBOUNCE_MS             Route-event debounce window in ms (default: 100)\n"
+      "  LS_MAX_DEBOUNCE_MS         Max debounce cap for continuous bursts in ms (default: 250)\n"
+      "  LS_ERROR_RETRY_MS          Fast retry delay after enforcement failure in ms (default: 500)\n"
+      "  LS_FAIL_CLOSED_ON_SIGTERM  Set 1 to enforce LS_PROFILE_OFF before exiting on SIGTERM (default: 0)");
 }
 
 int main(int argc, char **argv) {

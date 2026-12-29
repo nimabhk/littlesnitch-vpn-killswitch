@@ -100,12 +100,12 @@ class TestRulePatcher(unittest.TestCase):
         self.assertEqual(stats1["vpn_profile"]["id"], "prof_on")
         self.assertEqual(stats1["no_vpn_profile"]["id"], "prof_off")
         self.assertEqual(stats1["scoped_existing_allows"], 3)
-        self.assertEqual(stats1["injected_managed"], 20)
-        self.assertEqual(stats1["output_rules"], 6 + 20)
+        self.assertEqual(stats1["injected_managed"], 29)
+        self.assertEqual(stats1["output_rules"], 6 + 29)
 
         # Ensure direction is omitted and uid is set on injected rules
         managed = [r for r in patched_once["rules"] if r.get("notes")]
-        self.assertEqual(len(managed), 20)
+        self.assertEqual(len(managed), 29)
         for r in managed:
             self.assertNotIn("direction", r)
             self.assertEqual(r["uid"], 1001)
@@ -125,7 +125,7 @@ class TestRulePatcher(unittest.TestCase):
             vpn_profile_name="VPN Connected",
             no_vpn_profile_name="No VPN",
         )
-        self.assertEqual(stats2["removed_old_managed"], 20)
+        self.assertEqual(stats2["removed_old_managed"], 29)
         self.assertEqual(stats2["scoped_existing_allows"], 0)
         self.assertEqual(stats2["output_rules"], stats1["output_rules"])
         self.assertEqual(patched_once["rules"], patched_twice["rules"])
@@ -160,6 +160,45 @@ class TestRulePatcher(unittest.TestCase):
             self.assertIn("customai.example", r["remote-domains"])
             self.assertEqual(r["remote-domains"].count("openai.com"), 1)
             self.assertEqual(len(r["remote-domains"]), 53)
+
+    def test_google_auth_and_antigravity_three_binaries(self) -> None:
+        model = _sample_model()
+        patched_auth, stats_auth = patcher.patch_model(
+            model,
+            self.template,
+            uid=1001,
+            vpn_profile_name="VPN Connected",
+            no_vpn_profile_name="No VPN",
+            selected_tags={"google-auth-vpn-only"},
+        )
+        self.assertEqual(stats_auth["injected_managed"], 3)
+        auth_rules = [r for r in patched_auth["rules"] if r.get("notes") == "google-auth-vpn-only"]
+        self.assertEqual(len(auth_rules), 3)
+        for r in auth_rules:
+            self.assertEqual(r["remote-domains"], ["accounts.google.com", "oauth2.googleapis.com"])
+
+        patched_ag, stats_ag = patcher.patch_model(
+            model,
+            self.template,
+            uid=1001,
+            vpn_profile_name="VPN Connected",
+            no_vpn_profile_name="No VPN",
+            selected_tags={"antigravity-vpn-killswitch"},
+        )
+        self.assertEqual(stats_ag["injected_managed"], 9)
+        ag_procs = {
+            r["process"]
+            for r in patched_ag["rules"]
+            if r.get("notes") == "antigravity-vpn-killswitch"
+        }
+        self.assertEqual(
+            ag_procs,
+            {
+                "identifier.EQHXZ8M8AV/com.google.antigravity",
+                "identifier.EQHXZ8M8AV/com.google.antigravity.helper",
+                "identifier.EQHXZ8M8AV/language_server",
+            },
+        )
 
     def test_no_scope_existing_flag(self) -> None:
         model = _sample_model()

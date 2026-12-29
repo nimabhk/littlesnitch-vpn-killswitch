@@ -390,6 +390,124 @@ class TestNativeDaemon(unittest.TestCase):
                         proc.kill()
                         proc.wait(timeout=2.0)
 
+    def test_error_retry_recovers_fast_without_waiting_for_heartbeat(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mock_sudo = tmp / "mock_sudo"
+            mode_file = tmp / "mode"
+            vpn_state = tmp / "vpn_state"
+            state_dir = tmp / "state"
+            state_file = state_dir / "current_profile"
+            out_log = tmp / "daemon.out"
+            err_log = tmp / "daemon.err"
+            _write_mock_sudo(mock_sudo)
+
+            vpn_state.write_text("OFF\n", encoding="utf-8")
+            mode_file.write_text("fail\n", encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "LS_SUDO_BIN": str(mock_sudo),
+                    "LS_BIN": "/fake/littlesnitch",
+                    "LS_TARGET_UID": "501",
+                    "LS_STATE_DIR": str(state_dir),
+                    "LS_VPN_STATE_FILE": str(state_file),
+                    "LS_VPN_TEST_STATE_FILE": str(vpn_state),
+                    "LS_HEARTBEAT_INTERVAL": "60",
+                    "LS_ERROR_RETRY_MS": "150",
+                    "MOCK_SUDO_MODE_FILE": str(mode_file),
+                }
+            )
+
+            with out_log.open("w", encoding="utf-8") as fout, err_log.open("w", encoding="utf-8") as ferr:
+                proc = subprocess.Popen(
+                    [str(TEST_BIN), "--verbose"],
+                    env=env,
+                    stdout=fout,
+                    stderr=ferr,
+                    text=True,
+                )
+                try:
+                    self.assertTrue(
+                        _wait_for(
+                            lambda: "ERROR activating 'No VPN'" in err_log.read_text(encoding="utf-8"),
+                            timeout=2.0,
+                        )
+                    )
+                    t0 = time.monotonic()
+                    mode_file.write_text("ok\n", encoding="utf-8")
+                    self.assertTrue(
+                        _wait_for(
+                            lambda: "RECOVERED: VPN=OFF" in out_log.read_text(encoding="utf-8"),
+                            timeout=2.0,
+                            step=0.02,
+                        )
+                    )
+                    elapsed = time.monotonic() - t0
+                    self.assertLess(elapsed, 2.0, f"expected fast retry recovery (<2.0s), got {elapsed:.2f}s")
+                    self.assertIn("trigger=error-retry", out_log.read_text(encoding="utf-8"))
+                    proc.send_signal(signal.SIGTERM)
+                    self.assertEqual(proc.wait(timeout=3.0), 0)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=2.0)
+
+    def test_fail_closed_on_sigterm_enforces_no_vpn(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mock_sudo = tmp / "mock_sudo"
+            mode_file = tmp / "mode"
+            vpn_state = tmp / "vpn_state"
+            state_dir = tmp / "state"
+            state_file = state_dir / "current_profile"
+            out_log = tmp / "daemon.out"
+            err_log = tmp / "daemon.err"
+            _write_mock_sudo(mock_sudo)
+
+            vpn_state.write_text("ON\n", encoding="utf-8")
+            mode_file.write_text("ok\n", encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "LS_SUDO_BIN": str(mock_sudo),
+                    "LS_BIN": "/fake/littlesnitch",
+                    "LS_TARGET_UID": "501",
+                    "LS_STATE_DIR": str(state_dir),
+                    "LS_VPN_STATE_FILE": str(state_file),
+                    "LS_VPN_TEST_STATE_FILE": str(vpn_state),
+                    "LS_HEARTBEAT_INTERVAL": "60",
+                    "LS_FAIL_CLOSED_ON_SIGTERM": "1",
+                }
+            )
+
+            with out_log.open("w", encoding="utf-8") as fout, err_log.open("w", encoding="utf-8") as ferr:
+                proc = subprocess.Popen(
+                    [str(TEST_BIN), "--verbose"],
+                    env=env,
+                    stdout=fout,
+                    stderr=ferr,
+                    text=True,
+                )
+                try:
+                    self.assertTrue(
+                        _wait_for(
+                            lambda: state_file.exists() and state_file.read_text(encoding="utf-8") == "VPN Connected\n",
+                            timeout=2.0,
+                        )
+                    )
+                    proc.send_signal(signal.SIGTERM)
+                    rc = proc.wait(timeout=3.0)
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(state_file.read_text(encoding="utf-8"), "No VPN\n")
+                    self.assertIn("trigger=shutdown-fail-closed", out_log.read_text(encoding="utf-8"))
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=2.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

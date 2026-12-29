@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.ls-vpn-profile-sync</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/ls-vpn-profile-sync</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>LS_TARGET_UID</key>
+        <string>__TARGET_UID__</string>
+        <key>LS_STATE_DIR</key>
+        <string>__HOME__/.local/state/ls-vpn-sync</string>
+        <key>LS_VPN_STATE_FILE</key>
+        <string>__HOME__/.local/state/ls-vpn-sync/current_profile</string>
+        <key>LS_HEARTBEAT_INTERVAL</key>
+        <string>30</string>
+        <key>LS_DEBOUNCE_MS</key>
+        <string>100</string>
+        <key>LS_MAX_DEBOUNCE_MS</key>
+        <string>250</string>
+        <key>LS_ERROR_RETRY_MS</key>
+        <string>500</string>
+        <key>LS_FAIL_CLOSED_ON_SIGTERM</key>
+        <string>1</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.local/state/ls-vpn-sync/sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.local/state/ls-vpn-sync/sync.log</string>
+</dict>
+</plist>

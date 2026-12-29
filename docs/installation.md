@@ -73,9 +73,26 @@ Test a single enforcement pass:
 ~/scripts/ls-vpn-profile-sync.sh --status
 ```
 
-## 3. Install the LaunchAgent
+## 3. Install the Watchdog Service (LaunchDaemon Recommended)
 
-### Option A: Native C LaunchAgent (Recommended)
+### Pre-Login Root LaunchDaemon (Recommended — Eliminates Boot Leak Window)
+
+A user `LaunchAgent` only starts after login, leaving a gap after a reboot or crash while Little Snitch loads its last persisted profile (`VPN Connected`) before the VPN tunnel is up. Running the Native C binary as a root **`LaunchDaemon`** closes that gap: it runs pre-login alongside `at.obdev.littlesnitch.daemon`, calls `littlesnitch` directly without `sudo`, retries enforcement failures every `500 ms` (`LS_ERROR_RETRY_MS=500`), and enforces `No VPN` on shutdown (`LS_FAIL_CLOSED_ON_SIGTERM=1`).
+
+```bash
+sudo cp native/ls-vpn-profile-sync /usr/local/bin/ls-vpn-profile-sync
+sudo chown root:wheel /usr/local/bin/ls-vpn-profile-sync
+sudo chmod 755 /usr/local/bin/ls-vpn-profile-sync
+
+sed -e "s|__HOME__|$HOME|g" -e "s|__TARGET_UID__|$(id -u)|g" \
+  system/com.example.ls-vpn-profile-sync-daemon.plist.example \
+  | sudo tee /Library/LaunchDaemons/com.example.ls-vpn-profile-sync.plist >/dev/null
+sudo chown root:wheel /Library/LaunchDaemons/com.example.ls-vpn-profile-sync.plist
+sudo chmod 644 /Library/LaunchDaemons/com.example.ls-vpn-profile-sync.plist
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.example.ls-vpn-profile-sync.plist
+```
+
+### Option A: Native C LaunchAgent (User-Session Only)
 
 ```bash
 sed "s|__HOME__|$HOME|g" system/com.example.ls-vpn-profile-sync-native.plist.example \

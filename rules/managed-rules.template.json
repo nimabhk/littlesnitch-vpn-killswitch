@@ -191,6 +191,39 @@
       ]
     },
     {
+      "tag": "google-auth-vpn-only",
+      "category": "google-auth",
+      "optional": true,
+      "description": "Standalone canonical 3-rule VPN-only lock for Google authentication endpoints (accounts.google.com, oauth2.googleapis.com). Kept separate from ai-services-vpn-only so it can be searched and toggled off easily in Little Snitch GUI if emergency non-VPN Google auth is ever needed.",
+      "rules": [
+        {
+          "action": "allow",
+          "priority": "high",
+          "profileName": "VPN Connected",
+          "remote-domains": [
+            "accounts.google.com",
+            "oauth2.googleapis.com"
+          ]
+        },
+        {
+          "action": "deny",
+          "remote-domains": [
+            "accounts.google.com",
+            "oauth2.googleapis.com"
+          ]
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "profileName": "No VPN",
+          "remote-domains": [
+            "accounts.google.com",
+            "oauth2.googleapis.com"
+          ]
+        }
+      ]
+    },
+    {
       "tag": "gemini-app-vpn-killswitch",
       "category": "app-killswitch",
       "optional": false,
@@ -240,7 +273,7 @@
       "tag": "antigravity-vpn-killswitch",
       "category": "app-killswitch",
       "optional": true,
-      "description": "Optional canonical 3-rule VPN-only lock for Google Antigravity desktop app. Localhost loopback remains allowed via Little Snitch factory rules.",
+      "description": "Optional canonical 3-rule VPN-only lock for all three code-signed Google Antigravity binaries (main app, helper, and language_server). Localhost loopback remains allowed via Little Snitch factory rules.",
       "rules": [
         {
           "action": "allow",
@@ -258,6 +291,44 @@
           "action": "deny",
           "priority": "high",
           "process": "identifier.EQHXZ8M8AV/com.google.antigravity",
+          "profileName": "No VPN",
+          "remote": "any"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/com.google.antigravity.helper",
+          "profileName": "VPN Connected",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "process": "identifier.EQHXZ8M8AV/com.google.antigravity.helper",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/com.google.antigravity.helper",
+          "profileName": "No VPN",
+          "remote": "any"
+        },
+        {
+          "action": "allow",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/language_server",
+          "profileName": "VPN Connected",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "process": "identifier.EQHXZ8M8AV/language_server",
+          "remote": "any"
+        },
+        {
+          "action": "deny",
+          "priority": "high",
+          "process": "identifier.EQHXZ8M8AV/language_server",
           "profileName": "No VPN",
           "remote": "any"
         }

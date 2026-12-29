@@ -16,8 +16,9 @@
 | Tag | Category | Optional? | Summary |
 | :--- | :--- | :---: | :--- |
 | `ai-services-vpn-only` | `sanctioned-services` | No | System-wide (`Any Process`) canonical 3-rule VPN-only lock across 52 AI, developer, payment & cloud domains |
+| `google-auth-vpn-only` | `google-auth` | Yes | Standalone canonical 3-rule VPN-only lock for `accounts.google.com` and `oauth2.googleapis.com` (kept separate so it can be toggled off easily in Little Snitch GUI if emergency non-VPN Google auth is needed) |
 | `gemini-app-vpn-killswitch` | `app-killswitch` | No | Canonical 3-rule VPN-only lock for `com.google.GeminiMacOS` and its launcher |
-| `antigravity-vpn-killswitch` | `app-killswitch` | Yes | Canonical 3-rule VPN-only lock for `com.google.antigravity` |
+| `antigravity-vpn-killswitch` | `app-killswitch` | Yes | Canonical 3-rule VPN-only lock for all three code-signed Antigravity binaries (`com.google.antigravity`, `com.google.antigravity.helper`, `language_server`) |
 | `9router-isolation-rule` | `node-runtime-isolation` | Yes | Homebrew `node *` kill-switch (`path.opt/homebrew/Cellar/node/*/bin/node`) keeping `127.0.0.1` and `local-net` open |
 | `9router-isolation-terminal-rule` | `node-runtime-isolation` | Yes | Mirrors `9router-isolation-rule` on `Terminal.app via node *` to close the `via` specificity bypass |
 
