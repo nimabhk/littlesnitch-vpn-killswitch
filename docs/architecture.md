@@ -103,6 +103,8 @@ For any app or domain list that must work **only** under `VPN Connected`:
 - **Non-exit `utun*` false positives:** Never detect VPN purely from IPv4 presence on `utun*` (Tailscale without exit node or DNS-only WARP would look "ON" with traffic still exiting your ISP).
 - **HTTP 451 & circuit-breaker test traps:** Never treat `r.jina.ai` `HTTP 451` as firewall blocking — it proves traffic **left the host**. And consecutive probes through a gateway like 9Router trip its 30s per-provider circuit breaker. Use `scripts/test-9router-isolation.sh`, which probes directly from the resolved `node` binary with proxy env vars bypassed for loopback checks.
 - **No read-only `profile` status CLI:** Little Snitch 6.5 CLI has no flag to print the active profile; `ls-vpn-profile-sync.sh` persists the last successfully enforced profile atomically in `~/.local/state/ls-vpn-sync/current_profile`.
+- **AmneziaVPN `MacosRouteMonitor` boot self-routing loop:** When `AmneziaVPN-service` starts at boot before Wi-Fi associates, it can miss injecting the `/32` host bypass route for the VPN server endpoint. Connecting `amneziawg-go` then pushes `0/1` and `128.0/1` onto `utun*`, causing `amneziawg-go`'s own encrypted UDP packets to loop back into `utun*` at 60–80 MB/s with zero connectivity until Wi-Fi is toggled or the `/32` endpoint route is added via the physical default gateway.
+- **Future-dated Little Snitch `TrafficLog` file corruption:** A past system clock jump forward leaves a future-dated file under `/Library/Application Support/Objective Development/Little Snitch/TrafficLog/`, triggering continuous `Time is jumping back` daemon log spam and empty `littlesnitch log-traffic` output until that file is moved or removed.
 
 ## 6. Optional Hermes `vpn-fail-fast` Hook
 
