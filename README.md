@@ -34,7 +34,14 @@ This repository provides two interchangeable watchdog implementations that share
 | Idle overhead | `~0%` CPU, `~1.66 MB` phys footprint, `sudo` only on transition/heartbeat | `~1,200` cycles/hr, `sudo` + 5–20 subprocess forks every cycle |
 | `/32` host-route immunity | Broad public prefix check (`multi-prefix-broad`) + LPM fallback | Broad public prefix check + single-IP fallback |
 | Little Snitch outage behavior | Captures real `stderr` + **fail-closed `No VPN` state file** | Generic suppressed error + state file stays stale |
+| Boot / crash-reboot protection | Pre-login root **`LaunchDaemon`** (`LS_ERROR_RETRY_MS=500`, `LS_FAIL_CLOSED_ON_SIGTERM=1`, direct root exec without `sudo`) | User `LaunchAgent` only (post-login) |
 | Setup requirement | Compile once with `clang` (`make -C native all`) | Zero-compile (`bash`) |
+
+## Critical Real-World Bugs Solved
+
+- **Pre-login boot & crash-reboot IP leak (closed):** A user-session `LaunchAgent` leaves a 15–30s window after a reboot or hard crash while Little Snitch loads its last persisted `VPN Connected` profile before the VPN tunnel is up and auto-resumed apps (Chrome, Antigravity) start connecting directly over the ISP. Running the native C watchdog as a **root `LaunchDaemon`** (`system/com.example.ls-vpn-profile-sync-daemon.plist.example`) closes this gap before login with `500 ms` startup/outage retries (`LS_ERROR_RETRY_MS=500`), fail-closed `No VPN` enforcement on `SIGTERM` (`LS_FAIL_CLOSED_ON_SIGTERM=1`), direct `littlesnitch` execution without `sudo`, a **3-binary Antigravity kill-switch** (`com.google.antigravity`, `com.google.antigravity.helper`, `language_server`), and an optional standalone **`google-auth-vpn-only`** rule set (`accounts.google.com`, `oauth2.googleapis.com`) that can be searched and toggled independently in Little Snitch GUI.
+- **AmneziaVPN macOS boot self-routing loop (`MacosRouteMonitor`):** When `AmneziaVPN-service` starts at boot before Wi-Fi associates, it can miss installing the VPN server's `/32` host bypass route. Once `amneziawg-go` adds `0/1` and `128.0/1` onto `utun*`, its own encrypted UDP packets loop endlessly back into `utun*` at 60–80 MB/s with zero connectivity (previously requiring a manual Wi-Fi toggle). A lightweight adaptive route guard (`2s` during boot/reconnect bursts, `30s` steady state) reading the active UAPI endpoint from `/var/run/amneziawg/utun*.sock` breaks the loop automatically by injecting `<ENDPOINT_IP>/32` via the physical default gateway whenever `route -n get <ENDPOINT_IP>` points to `utun*`.
+- **Future-dated Little Snitch `TrafficLog` corruption:** A past system clock jump forward leaves a future-dated file under `/Library/Application Support/Objective Development/Little Snitch/TrafficLog/`, causing continuous `Time is jumping back` daemon spam and empty `littlesnitch log-traffic` output until that file is moved or removed.
 
 ## Project Layout
 
